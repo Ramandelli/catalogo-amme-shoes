@@ -1,0 +1,61 @@
+
+name: Sincronizar catálogo do Drive
+
+on:
+  schedule:
+    # 03:00 UTC = 00:00 em Brasília
+    - cron: "0 3 * * *"
+
+  workflow_dispatch:
+    inputs:
+      force_removals:
+        description: "Ignorar a trava contra remoções em massa?"
+        type: boolean
+        default: false
+
+concurrency:
+  group: sync-drive
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout do repositório
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Atualizar npm
+        run: npm install --global npm@11
+
+      - name: Verificar versões
+        run: |
+          node --version
+          npm --version
+
+      - name: Instalar dependências
+        run: npm install --no-save --legacy-peer-deps @supabase/supabase-js tsx
+
+      - name: Verificar configuração dos secrets
+        env:
+          GOOGLE_KEY: ${{ secrets.GOOGLE_DRIVE_API_KEY }}
+          SUPABASE_URL_CHECK: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY_CHECK: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          test -n "$GOOGLE_KEY" && echo "Google API Key: presente" || echo "Google API Key: AUSENTE"
+          test -n "$SUPABASE_URL_CHECK" && echo "Supabase URL: presente" || echo "Supabase URL: AUSENTE"
+          test -n "$SUPABASE_KEY_CHECK" && echo "Supabase Key: presente" || echo "Supabase Key: AUSENTE"
+
+      - name: Sincronizar catálogo
+        run: npx --no-install tsx scripts/sync-drive.ts
+        env:
+          GOOGLE_DRIVE_API_KEY: ${{ secrets.GOOGLE_DRIVE_API_KEY }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          FORCE_REMOVALS: ${{ inputs.force_removals && 'true' || 'false' }}
